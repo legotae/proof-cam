@@ -13,6 +13,26 @@ import { DocType, Zone } from './types';
 
 interface Pending { blob: Blob; zone: Zone; type: DocType; at: Date }
 
+function readableError(e: unknown): string {
+  const message = e instanceof Error ? e.message : String(e);
+  if (/origin_mismatch|redirect_uri_mismatch|origin.*not allowed/i.test(message)) {
+    return `Google ยังไม่อนุญาตโดเมน ${window.location.origin} กรุณาเพิ่มโดเมนนี้ใน Authorized JavaScript origins ของ OAuth Client`;
+  }
+  if (/invalid_client/i.test(message)) {
+    return 'Google Client ID ไม่ถูกต้อง กรุณาตรวจ VITE_GOOGLE_CLIENT_ID ใน Netlify แล้วสั่ง deploy ใหม่';
+  }
+  if (/popup_failed_to_open/i.test(message)) {
+    return 'เปิดหน้าต่าง Google ไม่ได้ กรุณาอนุญาต pop-up แล้วลองอีกครั้ง';
+  }
+  if (/popup_closed/i.test(message)) {
+    return 'หน้าต่างเข้าสู่ระบบ Google ถูกปิดก่อนเสร็จ กรุณาลองอีกครั้ง';
+  }
+  if (/access_denied/i.test(message)) {
+    return 'Google ปฏิเสธการอนุญาต ตรวจว่าบัญชีนี้อยู่ในรายชื่อ Test users หากแอปยังอยู่ในโหมดทดสอบ';
+  }
+  return message;
+}
+
 export default function App() {
   const [zone, setZone] = useState<Zone>(() => (localStorage.getItem('zone') as Zone) || 'in');
   const [sheet, setSheet] = useState<null | 'summary' | 'gallery'>(null);
@@ -21,7 +41,7 @@ export default function App() {
   const queue = useRef<Pending[]>([]);
 
   const onFail = useCallback((e: unknown) => {
-    const msg = e instanceof Error ? e.message : String(e);
+    const msg = readableError(e);
     if (/auth|popup|access_denied|Drive 401|Drive 403/i.test(msg)) setAuthed(false);
     push(`โหลดข้อมูลไม่สำเร็จ: ${msg}`, 'err', 7000);
   }, [push]);
@@ -30,7 +50,7 @@ export default function App() {
   const login = async () => {
     try { await signIn(); setAuthed(true); flush(); }
     catch (e) {
-      const message = e instanceof Error ? e.message : String(e);
+      const message = readableError(e);
       push(`เชื่อมต่อ Google ไม่สำเร็จ: ${message}`, 'err', 7000);
     }
   };
@@ -43,11 +63,12 @@ export default function App() {
       data.addItem({ ...it, thumb: URL.createObjectURL(p.blob) });
       dismiss(wait);
       push(`บันทึกสำเร็จ · โฟลเดอร์${ZONE_LABEL[p.zone]}`, 'ok');
-    } catch {
+    } catch (e) {
       dismiss(wait);
       queue.current.push(p);
       setAuthed(false);
-      push('บันทึกไม่สำเร็จ เก็บไว้ในเครื่องแล้ว เชื่อมต่อใหม่เพื่อส่งต่อ', 'err', 4000);
+      const message = readableError(e);
+      push(`บันทึกไม่สำเร็จ: ${message} รูปยังอยู่ชั่วคราวในหน้านี้ อย่าปิดหรือรีเฟรช แล้วเชื่อมต่อใหม่เพื่อลองส่ง`, 'err', 10000);
     }
   };
   const flush = () => { const q = queue.current.splice(0); q.forEach(send); };
