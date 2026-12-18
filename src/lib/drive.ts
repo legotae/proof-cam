@@ -1,4 +1,4 @@
-import { CLIENT_ID, FOLDER_NAMES } from '../config';
+import { CLIENT_ID, FOLDER_IDS } from '../config';
 import { DocType, Item, Zone } from '../types';
 
 declare const google: any;
@@ -15,12 +15,18 @@ try {
 export const hasToken = () => !!token && Date.now() < expires;
 export const wasSignedIn = () => !!localStorage.getItem('gsigned');
 
-const gisReady = () => new Promise<void>(res => {
-  const t = () => ((window as any).google?.accounts?.oauth2 ? res() : setTimeout(t, 100));
+const gisReady = () => new Promise<void>((res, rej) => {
+  const deadline = Date.now() + 10000;
+  const t = () => {
+    if ((window as any).google?.accounts?.oauth2) return res();
+    if (Date.now() >= deadline) return rej(new Error('โหลดบริการเข้าสู่ระบบ Google ไม่สำเร็จ กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองอีกครั้ง'));
+    setTimeout(t, 100);
+  };
   t();
 });
 
 export async function signIn(): Promise<string> {
+  if (!CLIENT_ID?.trim()) throw new Error('ไม่พบ Google Client ID กรุณาตั้งค่า VITE_GOOGLE_CLIENT_ID แล้ว build แอปใหม่');
   await gisReady();
   return new Promise((res, rej) => {
     const client = google.accounts.oauth2.initTokenClient({
@@ -28,7 +34,7 @@ export async function signIn(): Promise<string> {
       scope: SCOPE,
       prompt: '',
       callback: (r: any) => {
-        if (r.error) return rej(new Error(r.error));
+        if (r.error) return rej(new Error(r.error_description || r.error));
         token = r.access_token;
         expires = Date.now() + (Number(r.expires_in) - 90) * 1000;
         localStorage.setItem('gtoken', JSON.stringify({ t: token, e: expires }));
@@ -50,18 +56,6 @@ async function api(url: string, init: RequestInit = {}): Promise<Response> {
   return r;
 }
 
-async function folderId(zone: Zone): Promise<string> {
-  const key = 'fid_' + zone;
-  const cached = localStorage.getItem(key);
-  if (cached) return cached;
-  const q = `name='${FOLDER_NAMES[zone]}' and mimeType='application/vnd.google-apps.folder' and trashed=false`;
-  const r = await api(`${API}/files?q=${encodeURIComponent(q)}&fields=files(id,name)`);
-  const f = (await r.json()).files?.[0];
-  if (!f) throw new Error(`ไม่พบโฟลเดอร์ "${FOLDER_NAMES[zone]}" ใน Google Drive`);
-  localStorage.setItem(key, f.id);
-  return f.id;
-}
-
 const mapItem = (f: any, zone: Zone): Item => {
   const p = f.appProperties || {};
   const m = /_(doc|cd|xray)\.jpg$/.exec(f.name || '');
@@ -74,13 +68,14 @@ const mapItem = (f: any, zone: Zone): Item => {
 };
 
 export async function listItems(zone: Zone): Promise<Item[]> {
-  const fid = await folderId(zone);
+  const fid = FOLDER_IDS[zone];
   const out: Item[] = [];
   let page = '';
   do {
     const q = `'${fid}' in parents and trashed=false and mimeType contains 'image/'`;
     const url = `${API}/files?q=${encodeURIComponent(q)}&pageSize=1000&orderBy=createdTime desc` +
       `&fields=nextPageToken,files(id,name,createdTime,thumbnailLink,appProperties)` +
+      `&supportsAllDrives=true&includeItemsFromAllDrives=true` +
       (page ? `&pageToken=${page}` : '');
     const j = await (await api(url)).json();
     out.push(...(j.files || []).map((f: any) => mapItem(f, zone)));
@@ -92,7 +87,7 @@ export async function listItems(zone: Zone): Promise<Item[]> {
 const pad = (n: number) => String(n).padStart(2, '0');
 
 export async function uploadPhoto(blob: Blob, zone: Zone, type: DocType, at: Date): Promise<Item> {
-  const fid = await folderId(zone);
+  const fid = FOLDER_IDS[zone];
   const stamp = `${at.getFullYear()}${pad(at.getMonth() + 1)}${pad(at.getDate())}_${pad(at.getHours())}${pad(at.getMinutes())}${pad(at.getSeconds())}`;
   const name = `${stamp}_${zone}_${type}.jpg`;
   const meta = { name, parents: [fid], appProperties: { type, zone, takenAt: at.toISOString() } };
@@ -102,7 +97,7 @@ export async function uploadPhoto(blob: Blob, zone: Zone, type: DocType, at: Dat
     `--${b}\r\nContent-Type: image/jpeg\r\n\r\n`, blob, `\r\n--${b}--`
   ]);
   const r = await api(
-    'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,createdTime,thumbnailLink,appProperties',
+    'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,name,createdTime,thumbnailLink,appProperties',
     { method: 'POST', headers: { 'Content-Type': `multipart/related; boundary=${b}` }, body }
   );
   return mapItem(await r.json(), zone);

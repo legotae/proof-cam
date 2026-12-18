@@ -5,4 +5,4 @@
 3. `npm run dev` (ทดสอบบนคอม: http://localhost:5173)
 4. `npm run build` แล้วนำโฟลเดอร์ `dist` ไป deploy (Vercel / Netlify / Cloudflare Pages) เพื่อใช้บนมือถือ (ต้องเป็น HTTPS)
 
-ชื่อโฟลเดอร์ใน Drive ตั้งที่ `src/config.ts` (FOLDER_NAMES)
+ID โฟลเดอร์ Google Drive ตั้งที่ `src/config.ts` (`FOLDER_IDS`)

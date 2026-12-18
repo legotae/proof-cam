@@ -21,14 +21,18 @@ export default function App() {
   const queue = useRef<Pending[]>([]);
 
   const onFail = useCallback((e: unknown) => {
-    const msg = (e as Error)?.message || '';
+    const msg = e instanceof Error ? e.message : String(e);
     if (/auth|popup|access_denied|Drive 401|Drive 403/i.test(msg)) setAuthed(false);
-    else push(msg.startsWith('ไม่พบ') ? msg : 'โหลดข้อมูลไม่สำเร็จ ลองรีเฟรชอีกครั้ง', 'err', 3500);
+    push(`โหลดข้อมูลไม่สำเร็จ: ${msg}`, 'err', 7000);
   }, [push]);
   const data = useData(authed, onFail);
 
   const login = async () => {
-    try { await signIn(); setAuthed(true); flush(); } catch { push('เชื่อมต่อ Google ไม่สำเร็จ', 'err'); }
+    try { await signIn(); setAuthed(true); flush(); }
+    catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      push(`เชื่อมต่อ Google ไม่สำเร็จ: ${message}`, 'err', 7000);
+    }
   };
   useEffect(() => { if (!authed && wasSignedIn()) signIn().then(() => setAuthed(true)).catch(() => {}); }, []); // eslint-disable-line
 
