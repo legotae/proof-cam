@@ -15,6 +15,9 @@ interface Pending { blob: Blob; zone: Zone; type: DocType; at: Date }
 
 function readableError(e: unknown): string {
   const message = e instanceof Error ? e.message : String(e);
+  if (/insufficientParentPermissions|Insufficient permissions for the specified parent/i.test(message)) {
+    return 'บัญชี Google นี้ไม่มีสิทธิ์เพิ่มไฟล์ในโฟลเดอร์ กรุณาแชร์โฟลเดอร์ในจังหวัดและนอกจังหวัดให้บัญชีที่เชื่อมต่อ โดยกำหนดสิทธิ์ Editor/ผู้แก้ไข (ถ้าเป็น Shared Drive ให้ใช้ Contributor ขึ้นไป) แล้วเชื่อมต่อใหม่เพื่อลองส่งอีกครั้ง';
+  }
   if (/origin_mismatch|redirect_uri_mismatch|origin.*not allowed/i.test(message)) {
     return `Google ยังไม่อนุญาตโดเมน ${window.location.origin} กรุณาเพิ่มโดเมนนี้ใน Authorized JavaScript origins ของ OAuth Client`;
   }
